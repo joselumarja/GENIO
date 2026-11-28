@@ -376,6 +376,8 @@ class XHeepVerilatorSimulationTask(EvaluationTask):
         for index, configured_command in enumerate(self.commands, start=1):
             container_name = f"genio-xheep-{uuid4().hex}" if self.docker_image else None
             command = self._command(configured_command, checkout_dir, container_name)
+            if command[:2] != (self.docker_tool, "run"):
+                container_name = None
             executed_commands.append(command)
             name = f"{index:02d}_{self._command_name(command)}"
             stdout_path = logs_dir / f"{name}_stdout.log"
@@ -395,7 +397,6 @@ class XHeepVerilatorSimulationTask(EvaluationTask):
             ) as stderr_file:
                 if container_name is not None:
                     self.runtime_state["container_name"] = container_name
-                    self.runtime_state["checkout_dir"] = checkout_dir.resolve()
                 result = subprocess.run(
                     command,
                     cwd=checkout_dir,
@@ -405,7 +406,6 @@ class XHeepVerilatorSimulationTask(EvaluationTask):
                     check=False,
                 )
                 self.runtime_state.pop("container_name", None)
-                self.runtime_state.pop("checkout_dir", None)
             stdout = stdout_path.read_text(encoding="utf-8")
             stderr = stderr_path.read_text(encoding="utf-8")
             log_paths.extend((stdout_path, stderr_path))
@@ -435,7 +435,7 @@ class XHeepVerilatorSimulationTask(EvaluationTask):
         return _XHeepRunResult(checkout_dir, tuple(log_paths), output)
 
     def on_timeout(self, context: TaskContext) -> None:
-        """Stop the container and restore host ownership after forced termination."""
+        """Stop the active container after forced termination."""
 
         container_name = self.runtime_state.get("container_name")
         if container_name is not None:
@@ -447,22 +447,6 @@ class XHeepVerilatorSimulationTask(EvaluationTask):
                 timeout=3,
             )
             self.runtime_state.pop("container_name", None)
-            checkout_dir = self.runtime_state.get("checkout_dir")
-            if checkout_dir is not None and self.docker_image is not None:
-                # A forced container removal cannot execute the shell's EXIT trap.
-                subprocess.run(
-                    (
-                        self.docker_tool, "run", "--rm", "--user", "0:0",
-                        "--volume", f"{checkout_dir}:/workspace/x-heep",
-                        "--entrypoint", "/bin/chown", self.docker_image,
-                        "-hR", "--", f"{os.getuid()}:{os.getgid()}", "/workspace/x-heep",
-                    ),
-                    stdout=subprocess.DEVNULL,
-                    stderr=subprocess.DEVNULL,
-                    check=True,
-                    timeout=5,
-                )
-                self.runtime_state.pop("checkout_dir", None)
 
     def _simulation_metrics(
         self,
@@ -558,6 +542,20 @@ class XHeepVerilatorSimulationTask(EvaluationTask):
             )
         return self.composer
 
+    def _docker_user(self) -> str:
+        """Match bind-mount ownership, including Docker's rootless UID mapping."""
+
+        if "docker_user" not in self.runtime_state:
+            result = subprocess.run(
+                (self.docker_tool, "info", "--format", "{{json .SecurityOptions}}"),
+                capture_output=True, text=True, check=True, timeout=10,
+            )
+            options = json.loads(result.stdout) or []
+            self.runtime_state["docker_user"] = (
+                "0:0" if "name=rootless" in options else f"{os.getuid()}:{os.getgid()}"
+            )
+        return self.runtime_state["docker_user"]
+
     def _command(
         self,
         command: Sequence[str],
@@ -568,8 +566,8 @@ class XHeepVerilatorSimulationTask(EvaluationTask):
 
         The ``{application_name}`` token is replaced in every argument. Only a
         leading executable equal to ``make`` is replaced by :attr:`make_tool`.
-        Docker runs the tools as root, then returns checkout ownership to the host
-        user without following symlinks. The EXIT trap preserves tool failures.
+        Docker uses the host UID/GID, or container root with a rootless daemon,
+        so generated files belong to the host user without a recursive chown.
         """
 
         if not command:
@@ -590,16 +588,15 @@ class XHeepVerilatorSimulationTask(EvaluationTask):
                 "run",
                 "--rm",
                 "--name", container_name,
-                "--user", "0:0",
+                "--user", self._docker_user(),
                 "--volume", f"{checkout_dir.resolve()}:/workspace/x-heep",
                 "--workdir", "/workspace/x-heep",
                 "--env", "LC_ALL=C",
+                "--env", "HOME=/tmp",
                 self.docker_image,
                 "/bin/bash", "-lc",
-                'owner=$1; shift; '
-                'trap \'status=$?; chown -hR -- "$owner" /workspace/x-heep '
-                '|| exit $?; exit "$status"\' EXIT; "$@"',
-                "genio-xheep", f"{os.getuid()}:{os.getgid()}",
+                'exec "$@"',
+                "genio-xheep",
                 *normalized,
             )
         return (

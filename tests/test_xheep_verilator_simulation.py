@@ -24,7 +24,7 @@ from genio_use_cases.xheep.xheep_verilator_simulation import (
 )
 
 
-IMAGE = "ghcr.io/x-heep/x-heep/x-heep-toolchain:v1.0.5"
+IMAGE = "ghcr.io/x-heep/x-heep/x-heep-toolchain:v1.0.6"
 
 
 class _DockerCommandsTask(XHeepVerilatorSimulationTask):
@@ -55,11 +55,51 @@ def task(tmp_path):
     )
 
 
-def test_local_conda_command_unchanged(task):
+@pytest.fixture
+def docker_user(monkeypatch):
+    monkeypatch.setattr(
+        XHeepVerilatorSimulationTask, "_docker_user", lambda self: "1234:5678"
+    )
+
+
+def test_local_conda_command_unchanged(task, monkeypatch):
+    runner = Mock()
+    monkeypatch.setattr(subprocess, "run", runner)
     assert task._command(("make", "app", "PROJECT={application_name}")) == (
         "conda", "run", "--no-capture-output", "-n", "core-v-mini-mcu",
         "make", "app", "PROJECT=genio_test",
     )
+    runner.assert_not_called()
+
+
+@pytest.mark.parametrize("options, expected", [
+    (["name=seccomp,profile=builtin"], "1234:5678"),
+    (["name=seccomp,profile=builtin", "name=rootless"], "0:0"),
+    (None, "1234:5678"),
+])
+def test_docker_user_detection_is_cached(task, monkeypatch, options, expected):
+    configured = replace(task, docker_image=IMAGE, docker_tool="custom-docker")
+    monkeypatch.setattr(os, "getuid", lambda: 1234)
+    monkeypatch.setattr(os, "getgid", lambda: 5678)
+    runner = Mock(return_value=subprocess.CompletedProcess([], 0, stdout=json.dumps(options)))
+    monkeypatch.setattr(subprocess, "run", runner)
+    for _ in range(2):
+        command = configured._command(("make", "mcu-gen"), task.gr_heep_path, "container")
+        assert command[command.index("--user") + 1] == expected
+    runner.assert_called_once_with(
+        ("custom-docker", "info", "--format", "{{json .SecurityOptions}}"),
+        capture_output=True, text=True, check=True, timeout=10,
+    )
+
+
+def test_docker_info_failure_does_not_launch_container(task, tmp_path, monkeypatch):
+    configured = replace(task, docker_image=IMAGE)
+    runner = Mock(side_effect=subprocess.CalledProcessError(1, ["docker", "info"]))
+    monkeypatch.setattr(subprocess, "run", runner)
+    with pytest.raises(subprocess.CalledProcessError):
+        configured._run_commands(TaskContext(tmp_path), task.gr_heep_path)
+    assert runner.call_count == 1
+    assert "docker_user" not in configured.runtime_state
 
 
 def test_copy_excludes_nested_kilo_worktrees(task, tmp_path):
@@ -81,7 +121,7 @@ def test_copy_excludes_nested_kilo_worktrees(task, tmp_path):
     assert (nested / "unrelated.tpl").is_file()
 
 
-def test_docker_command_and_step_configuration(task, tmp_path):
+def test_docker_command_and_step_configuration(task, tmp_path, docker_user):
     step = EvaluationStep(
         "simulation", XHeepVerilatorSimulationTask,
         config={"docker_image": IMAGE, "composer": task.composer, "make_tool": "gmake"},
@@ -94,16 +134,15 @@ def test_docker_command_and_step_configuration(task, tmp_path):
     )
     assert command[:3] == ("docker", "run", "--rm")
     assert command[command.index("--volume") + 1] == f"{checkout}:/workspace/x-heep"
-    assert command[command.index("--user") + 1] == "0:0"
+    assert command[command.index("--user") + 1] == "1234:5678"
     assert command[command.index("--workdir") + 1] == "/workspace/x-heep"
     assert "LC_ALL=C" in command
-    assert not any(argument.startswith("HOME=") for argument in command)
+    assert "HOME=/tmp" in command
     assert command[command.index(IMAGE) + 1:command.index(IMAGE) + 3] == ("/bin/bash", "-lc")
     script = command[command.index(IMAGE) + 3]
-    assert "trap " in script
-    assert "chown -hR" in script
+    assert script == 'exec "$@"'
     assert command[command.index(IMAGE) + 4:] == (
-        "genio-xheep", f"{os.getuid()}:{os.getgid()}", "gmake", "app",
+        "genio-xheep", "gmake", "app",
         "PROJECT=genio_test", "literal=$(false); a b",
     )
 
@@ -122,7 +161,7 @@ def test_docker_does_not_require_host_conda(task, tmp_path):
 
 
 @pytest.mark.parametrize("returncode", [0, 7])
-def test_docker_logs_and_metadata(task, tmp_path, monkeypatch, returncode):
+def test_docker_logs_and_metadata(task, tmp_path, monkeypatch, returncode, docker_user):
     configured = replace(task, docker_image=IMAGE, commands=(("make", "app"),))
 
     def run(command, **kwargs):
@@ -154,11 +193,10 @@ def test_docker_logs_and_metadata(task, tmp_path, monkeypatch, returncode):
     assert "container_name" not in configured.runtime_state
 
 
-def test_timeout_removes_active_container(task, tmp_path, monkeypatch):
+def test_timeout_removes_active_container(task, tmp_path, monkeypatch, docker_user):
     configured = replace(task, docker_image=IMAGE, commands=(("make", "app"),))
     runner = Mock(side_effect=[
         _TaskTimeoutInterrupted(), subprocess.CompletedProcess([], 0),
-        subprocess.CompletedProcess([], 0),
     ])
     monkeypatch.setattr(subprocess, "run", runner)
     monkeypatch.setattr(
@@ -170,9 +208,7 @@ def test_timeout_removes_active_container(task, tmp_path, monkeypatch):
     container = runner.call_args_list[0].args[0]
     name = container[container.index("--name") + 1]
     assert runner.call_args_list[1].args[0] == ("docker", "rm", "--force", name)
-    ownership = runner.call_args_list[2].args[0]
-    assert ownership[-4:] == ("-hR", "--", f"{os.getuid()}:{os.getgid()}", "/workspace/x-heep")
-    assert runner.call_args_list[2].kwargs["check"] is True
+    assert runner.call_count == 2
     assert "container_name" not in configured.runtime_state
     assert "checkout_dir" not in configured.runtime_state
 
@@ -190,7 +226,7 @@ def test_real_docker_toolchain(task, tmp_path, supervised):
         "build:\n"
         "\tverilator --version\n"
         "\tverible-verilog-format --version\n"
-        "\ttest \"$$(id -u)\" = 0\n"
+        "\ttest \"$$HOME\" = /tmp\n"
         "\tfusesoc --version\n"
         "\triscv32-unknown-elf-gcc -c main.c -o main.o\n"
         "\tpython -c 'import pathlib; pathlib.Path(\"built\").write_text(\"ok\")'\n"
@@ -241,7 +277,7 @@ def test_real_docker_toolchain(task, tmp_path, supervised):
     not os.environ.get("GENIO_TEST_XHEEP_DOCKER_IMAGE"),
     reason="Set GENIO_TEST_XHEEP_DOCKER_IMAGE to run real Docker tools",
 )
-def test_real_docker_failure_restores_ownership(task, tmp_path):
+def test_real_docker_failure_preserves_ownership(task, tmp_path):
     checkout = tmp_path / "failed-checkout"
     checkout.mkdir()
     external = tmp_path / "outside"
