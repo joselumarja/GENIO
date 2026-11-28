@@ -3,6 +3,39 @@
 GENIO puede sintetizar un pipeline de imagen con Vitis HLS, integrarlo como acelerador
 streaming en SAFA y medirlo mediante una simulación Verilator de GR-HEEP/X-HEEP.
 
+## Síntesis FPGA Del Sistema
+
+`XHeepFPGASynthesisTask`, exportada desde `genio_use_cases.xheep`, es una
+alternativa a la simulación que consume el mismo artefacto HLS y utiliza el mismo
+composer, checkout aislado y mecanismo Docker. Se añade después del step HLS:
+
+```python
+fpga_step = EvaluationStep(
+    id="xheep_fpga_synthesis",
+    task_class=XHeepFPGASynthesisTask,
+    config={"composer": composer, "gr_heep_path": GR_HEEP_PATH,
+            "docker_image": XHEEP_DOCKER_IMAGE, "fpga_board": "nexys-a7-100t"},
+)
+```
+
+`mcu-gen` se ejecuta en la imagen Docker seleccionada. Al terminar el contenedor,
+`vivado-fpga` se ejecuta localmente mediante `conda run` en `core-v-mini-mcu`
+(configurable con `conda_environment`), sobre el mismo checkout generado.
+Vivado debe estar disponible en ese entorno local, con su licencia si corresponde;
+no necesita estar instalado en Docker. Sin `docker_image`, ambos comandos utilizan
+Conda. Las placas admitidas son `pynq-z2`, `nexys-a7-100t`, `genesys2`,
+`aup-zu3`, `zcu102` y `zcu104`. El flujo ejecuta `mcu-gen` y `vivado-fpga`;
+este último también puede ejecutar implementación y generar un bitstream. Se
+exige el informe de utilización de síntesis de Vivado y se guarda su ruta junto
+con los logs y métricas en `artifacts/xheep_fpga_synthesis.json`.
+
+Las métricas llevan el prefijo `xheep_fpga_synthesis.` además del ID del step,
+por ejemplo `xheep_fpga_synthesis.xheep_fpga_synthesis.lut`. Se devuelven `lut`,
+`ff`, `dsp`, `bram`, `bram_18k` y sus capacidades `available_*`; `uram` se incluye
+si aparece en el informe. BRAM se expresa en bloques equivalentes de 18 Kb, como
+en HLS. Estas cifras corresponden al sistema completo sintetizado, no al acelerador
+aislado ni necesariamente a la utilización tras implementación.
+
 El flujo completo es:
 
 ```text
@@ -38,8 +71,11 @@ con `GENIO_XHEEP_DOCKER_IMAGE` y usan por defecto
 
 Cada comando usa un contenedor temporal con el checkout aislado montado en
 `/workspace/x-heep`, conservando los resultados entre comandos en el host. Se
-ejecuta explicitamente como root (`--user 0:0`), con `LC_ALL=C` y sin sobrescribir
-`HOME`. Una shell
+ejecuta con el UID/GID del usuario del host y `HOME=/tmp`, ademas de `LC_ALL=C`.
+Si `docker info` anuncia `name=rootless`, se utiliza `--user 0:0`: en ese modo,
+root dentro del contenedor se corresponde con el usuario del daemon en el host.
+La deteccion se realiza una vez por tarea; si falla, no se lanza el contenedor.
+Una shell
 `/bin/bash -lc` carga el perfil de la imagen para activar Conda y las herramientas;
 los argumentos se transmiten literalmente, sin interpolarlos como codigo shell.
 La imagen debe aceptar comandos mediante su entrypoint y proporcionar ese perfil.
@@ -48,19 +84,16 @@ Solo se monta el checkout: rutas externas absolutas y enlaces a ficheros fuera d
 ese arbol no estan disponibles dentro del contenedor. Docker debe usar un daemon
 local con acceso al workspace. `docker_tool` permite cambiar el ejecutable Docker.
 
-La ejecucion como root permite utilizar directamente la imagen `v1.0.5`, cuyas
-herramientas Verible tienen directorios accesibles solo por root. No hace falta
-una imagen derivada. Al terminar cada comando, una trampa `EXIT` devuelve la
-propiedad del checkout al UID/GID del usuario del host mediante `chown -hR`, sin
-seguir enlaces simbolicos. Esto ocurre tambien si falla la herramienta, conservando
-su codigo de salida; un fallo de devolucion de propiedad tambien hace fallar el
-comando. En caso de timeout, se fuerza la eliminacion del contenedor y se intenta
-restaurar la propiedad en otro contenedor temporal.
+Los archivos nacen con el propietario del host, sin `chown` recursivo ni contenedor
+de reparacion al terminar o agotar el timeout. En caso de timeout solo se fuerza
+la eliminacion del contenedor activo. Esta estrategia presupone un daemon local
+rootless del mismo usuario o un daemon convencional sin remapeo adicional de UID.
+No corrige permisos o propietarios de archivos antiguos.
 
-Docker solo ejecuta las herramientas y la devolucion de propiedad. La lectura de
-logs, extraccion de metricas y limpieza de workspaces permanecen en Python en el
-host. El bind mount comparte archivos y propietarios numericos; sin la devolucion
-de propiedad, los directorios creados por root pueden impedir `shutil.rmtree`.
+La imagen debe permitir que el usuario seleccionado lea y ejecute las herramientas;
+las imagenes antiguas con herramientas accesibles solo por root necesitan corregir
+esos permisos o actualizarse. La lectura de logs, extraccion de metricas y limpieza
+de workspaces permanecen en Python en el host.
 
 Si no se proporciona `docker_image`, cada comando X-HEEP se ejecuta como:
 

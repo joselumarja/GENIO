@@ -15,6 +15,7 @@ from genio import (  # noqa: E402
     EvaluationStep,
     EvaluationWorkflow,
     MetricObjective,
+    RandomSearch,
     NSGA2Search,
     ObjectiveSet,
     OptimizationDirection,
@@ -31,6 +32,7 @@ from genio_use_cases.image_pipeline import (  # noqa: E402
 )
 from genio_use_cases.xheep import (  # noqa: E402
     GRHeepConfigurationComposer,
+    XHeepFPGASynthesisTask,
     XHeepVerilatorSimulationTask,
 )
 
@@ -56,10 +58,12 @@ ROWS = 320
 COLS = 240
 
 FPGA_PART = "xa7a100tcsg324-1I"
+XHEEP_FPGA_BOARD = "nexys-a7-100t"
 HLS_TIMEOUT_SECONDS = 10 * 60
 XHEEP_TIMEOUT_SECONDS = 15 * 60
+XHEEP_FPGA_TIMEOUT_SECONDS = 20 * 60
 XHEEP_DOCKER_IMAGE = os.environ.get(
-    "GENIO_XHEEP_DOCKER_IMAGE", "ghcr.io/x-heep/x-heep/x-heep-toolchain:v1.0.5"
+    "GENIO_XHEEP_DOCKER_IMAGE", "ghcr.io/x-heep/x-heep/x-heep-toolchain:prueba"
 )
 
 
@@ -80,6 +84,16 @@ def first_input_image(images_path: Path) -> Path:
     )
 
 
+def vitis_version() -> str:
+    """Resolve the version from the override or Xilinx installation layout."""
+
+    override = os.environ.get("GENIO_VITIS_VERSION")
+    if override:
+        return override
+    path = Path(os.environ["XILINX_VITIS"])
+    return path.parent.name if path.name.lower() == "vitis" else path.name
+
+
 def main(case_name) -> None:
     """Build and execute the complete multi-generation exploration."""
 
@@ -94,12 +108,20 @@ def main(case_name) -> None:
         ROOT / "use_cases/insect_segmentation/scenarios/insect_xheep_exploration_pipeline.json",
         DEFINITIONS_PATH,
     )
-    algorithm = NSGA2Search(
+
+    """algorithm = NSGA2Search(
         population_size=POPULATION_SIZE,
         max_generations=GENERATIONS,
         eliminate_duplicates=True,
         seed=SEED,
+    )"""
+
+    algorithm = RandomSearch(
+        max_evaluations=8,
+        batch_size=4,
+        balanced=True
     )
+
     functional_step = EvaluationStep(
         id="python_image_functional",
         task_class=PythonImageFunctionalTask,
@@ -119,10 +141,7 @@ def main(case_name) -> None:
             "composer": HLSImagePipelineComposer(
                 DEFINITIONS_PATH,
                 templates_path=HLS_TEMPLATES_PATH,
-                vitis_version=(
-                    os.environ.get("GENIO_VITIS_VERSION")
-                    or Path(os.environ["XILINX_VITIS"]).name
-                ),
+                vitis_version=vitis_version(),
                 image_type="XF_8UC1",
                 rows=ROWS,
                 cols=COLS,
@@ -132,7 +151,7 @@ def main(case_name) -> None:
         },
         timeout_seconds=HLS_TIMEOUT_SECONDS,
     )
-    xheep_step = EvaluationStep(
+    xheep_verilator_step = EvaluationStep(
         id="xheep_verilator_simulation",
         task_class=XHeepVerilatorSimulationTask,
         config={
@@ -147,7 +166,19 @@ def main(case_name) -> None:
         },
         timeout_seconds=XHEEP_TIMEOUT_SECONDS,
     )
-    workflow = EvaluationWorkflow((functional_step, hls_step, xheep_step))
+
+    xheep_fpga_synth_step = EvaluationStep(
+        id="xheep_fpga_synthesis",
+        task_class=XHeepFPGASynthesisTask,
+        config={
+            **xheep_verilator_step.config,
+            "conda_environment": "core-v-mini-mcu",
+            "fpga_board": XHEEP_FPGA_BOARD,
+        },
+        timeout_seconds=XHEEP_FPGA_TIMEOUT_SECONDS,
+    )
+
+    workflow = EvaluationWorkflow((functional_step, hls_step, xheep_verilator_step, xheep_fpga_synth_step))
     objective_set = ObjectiveSet(
         (
             MetricObjective(
@@ -167,9 +198,29 @@ def main(case_name) -> None:
                 name="hls_ff",
             ),
             MetricObjective(
-                metric=f"{xheep_step.id}.xheep_verilator.application_cycles",
+                metric=f"{xheep_verilator_step.id}.xheep_verilator.application_cycles",
                 direction=OptimizationDirection.MINIMIZE,
                 name="application_cycles",
+            ),
+            MetricObjective(
+                metric=f"{xheep_fpga_synth_step.id}.xheep_fpga_synthesis.lut",
+                direction=OptimizationDirection.MINIMIZE,
+                name="fpga_lut",
+            ),
+            MetricObjective(
+                metric=f"{xheep_fpga_synth_step.id}.xheep_fpga_synthesis.ff",
+                direction=OptimizationDirection.MINIMIZE,
+                name="fpga_ff",
+            ),
+            MetricObjective(
+                metric=f"{xheep_fpga_synth_step.id}.xheep_fpga_synthesis.bram_18k",
+                direction=OptimizationDirection.MINIMIZE,
+                name="fpga_bram_18k",
+            ),
+            MetricObjective(
+                metric=f"{xheep_fpga_synth_step.id}.xheep_fpga_synthesis.dsp",
+                direction=OptimizationDirection.MINIMIZE,
+                name="fpga_dsp",
             ),
         )
     )
@@ -203,7 +254,7 @@ def main(case_name) -> None:
             evaluation_workflow=workflow,
             statistics=statistics,
             objective_set=objective_set,
-            keep_all_individuals=False,
+            #keep_all_individuals=True,
         ).run()
     finally:
         signal.signal(signal.SIGTERM, previous_sigterm)
