@@ -1,6 +1,8 @@
 """FPGA synthesis command and Vivado utilization handling."""
 
 import json
+import os
+from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import Mock
 
@@ -10,7 +12,10 @@ from genio.core.individual import Individual
 from genio.evaluation.task import TaskContext
 from genio_use_cases.xheep import XHeepFPGASynthesisResultError, XHeepFPGASynthesisTask
 from genio_use_cases.xheep.gr_heep import GRHeepConfigurationComposer
-from genio_use_cases.xheep.xheep_verilator_simulation import _XHeepRunResult
+from genio_use_cases.xheep.xheep_verilator_simulation import (
+    XHeepVerilatorSimulationConfigurationError,
+    _XHeepRunResult,
+)
 
 
 REPORT = """
@@ -60,15 +65,57 @@ def docker_user(monkeypatch):
     monkeypatch.setattr(XHeepFPGASynthesisTask, "_docker_user", lambda self: "1234:5678")
 
 
-def test_mixed_commands_use_selected_board(tmp_path, docker_user):
-    task = make_task(tmp_path, docker_image="example/image:1", fpga_board="zcu104")
+@pytest.fixture
+def vivado_root(tmp_path, monkeypatch):
+    root = tmp_path / "Xilinx/2025.2/Vivado"
+    root.mkdir(parents=True)
+    (root / "settings64.sh").write_text("# Vivado settings\n")
+    monkeypatch.setenv("XILINX_VIVADO", str(root))
+    monkeypatch.delenv("VIVADO_ROOT", raising=False)
+    return root
+
+
+def test_docker_commands_use_selected_board(tmp_path, docker_user, vivado_root):
+    task = make_task(tmp_path, docker_image="example/image:1", fpga_board="zcu104", conda_tool="")
     command = task._command(task.commands[1], tmp_path, "container")
-    assert command[:5] == ("conda", "run", "--no-capture-output", "-n", "core-v-mini-mcu")
+    assert command[:3] == ("docker", "run", "--rm")
     assert "FPGA_BOARD=zcu104" in command
     assert ".SHELLFLAGS=-o pipefail -c" in command
     generation = task._command(task.commands[0], tmp_path, "container")
     assert generation[:3] == ("docker", "run", "--rm")
     assert "TARGET=zcu104" in generation
+    for wrapped in (generation, command):
+        assert f"VIVADO_ROOT={vivado_root}" in wrapped
+        installation = vivado_root.parent.parent
+        assert f"{installation}:{installation}:ro" in wrapped
+        assert f"{tmp_path}:/workspace/x-heep" in wrapped
+        assert "1234:5678" in wrapped
+
+
+@pytest.mark.parametrize("layout", ["Xilinx/2025.2/Vivado", "AMD/Vivado/2025.2", "custom/vivado"])
+def test_vivado_installation_layouts(tmp_path, layout):
+    root = tmp_path / layout
+    root.mkdir(parents=True)
+    (root / "settings64.sh").touch()
+    task = make_task(tmp_path, vivado_root=root)
+    expected = root if layout == "custom/vivado" else root.parent.parent
+    assert task._vivado_paths() == (root, expected)
+
+
+def test_vivado_environment_and_explicit_override(tmp_path, monkeypatch, vivado_root):
+    monkeypatch.setenv("VIVADO_ROOT", str(vivado_root))
+    monkeypatch.setenv("XILINX_VIVADO", "/missing")
+    assert make_task(tmp_path)._vivado_paths()[0] == vivado_root
+    monkeypatch.setenv("VIVADO_ROOT", "/missing")
+    assert make_task(tmp_path, vivado_root=vivado_root)._vivado_paths()[0] == vivado_root
+
+
+@pytest.mark.parametrize("root", [None, "relative/Vivado", "/missing/Vivado"])
+def test_invalid_vivado_root(tmp_path, monkeypatch, root):
+    monkeypatch.delenv("VIVADO_ROOT", raising=False)
+    monkeypatch.delenv("XILINX_VIVADO", raising=False)
+    with pytest.raises(XHeepVerilatorSimulationConfigurationError, match="Vivado|vivado_root"):
+        make_task(tmp_path, vivado_root=root)._vivado_paths()
 
 
 def test_conda_commands_use_selected_board(tmp_path):
@@ -84,7 +131,7 @@ def test_conda_commands_use_selected_board(tmp_path):
 
 
 @pytest.mark.parametrize("generation_returncode", [0, 1])
-def test_mixed_flow_order_and_failure(tmp_path, monkeypatch, generation_returncode, docker_user):
+def test_docker_flow_order_and_failure(tmp_path, monkeypatch, generation_returncode, docker_user, vivado_root):
     task = make_task(tmp_path, docker_image="example/image:1")
     context = TaskContext(tmp_path)
     calls = []
@@ -96,10 +143,11 @@ def test_mixed_flow_order_and_failure(tmp_path, monkeypatch, generation_returnco
             assert command[:2] == ("docker", "run")
             assert "container_name" in task.runtime_state
             return SimpleNamespace(returncode=generation_returncode)
-        assert command[:2] == ("conda", "run")
-        assert "container_name" not in task.runtime_state
+        assert command[:2] == ("docker", "run")
+        assert "container_name" in task.runtime_state
         metadata = json.loads((tmp_path / "artifacts/xheep_run_metadata.json").read_text())
-        assert metadata["container_name"] is None
+        assert metadata["container_name"] == task.runtime_state["container_name"]
+        assert "vivado-fpga" in command
         return SimpleNamespace(returncode=0)
 
     monkeypatch.setattr("genio_use_cases.xheep.xheep_verilator_simulation.subprocess.run", run)
@@ -113,6 +161,7 @@ def test_mixed_flow_order_and_failure(tmp_path, monkeypatch, generation_returnco
         result = task._run_commands(context, tmp_path)
         assert len(calls) == 2
         assert len(result.log_paths) == 4
+        assert calls[0][calls[0].index("--name") + 1] != calls[1][calls[1].index("--name") + 1]
 
 
 @pytest.mark.parametrize("top_reports", [0, 1, 2])
@@ -151,3 +200,52 @@ def test_run_discards_stale_build_and_emits_metrics(tmp_path, monkeypatch, top_r
     assert artifact["report_paths"] == [
         str(checkout / "build/project_0.runs/synth_1/top_utilization_synth.rpt")
     ]
+
+
+@pytest.mark.slow
+@pytest.mark.skipif(
+    not (os.environ.get("GENIO_TEST_XHEEP_DOCKER_IMAGE") and os.environ.get("XILINX_VIVADO")),
+    reason="Set GENIO_TEST_XHEEP_DOCKER_IMAGE and XILINX_VIVADO for real Docker FPGA synthesis",
+)
+def test_real_docker_fpga_flow(tmp_path):
+    checkout = tmp_path / "checkout with spaces"
+    checkout.mkdir()
+    (checkout / "input.sv").write_text(
+        "module smoke(input clk, output reg [3:0] count);\n"
+        "always @(posedge clk) count <= count + 1'b1;\n"
+        "endmodule\n"
+    )
+    (checkout / "Makefile").write_text(
+        "mcu-gen:\n"
+        "\tverible-verilog-format --version\n"
+        "\tfusesoc --version\n"
+        "\tcp input.sv generated.sv\n"
+        "vivado-fpga:\n"
+        "\ttest -f generated.sv\n"
+        "\tvivado -notrace -mode batch -source smoke.tcl\n"
+    )
+    (checkout / "smoke.tcl").write_text(
+        "read_verilog -sv generated.sv\n"
+        "synth_design -top smoke -part xc7a100tcsg324-1\n"
+        "file mkdir build/synth_1\n"
+        "report_utilization -file build/synth_1/smoke_utilization_synth.rpt\n"
+        "create_clock -period 20 [get_ports clk]\n"
+        "opt_design\nplace_design\nroute_design\n"
+        "report_timing_summary -file build/timing.rpt\n"
+    )
+    task = make_task(
+        tmp_path, docker_image=os.environ["GENIO_TEST_XHEEP_DOCKER_IMAGE"],
+        vivado_root=Path(os.environ["XILINX_VIVADO"]), conda_tool="not-used",
+    )
+    result = task._run_commands(TaskContext(tmp_path), checkout)
+    metadata = json.loads((tmp_path / "artifacts/xheep_run_metadata.json").read_text())
+    assert metadata["status"] == "success"
+    assert all(command[:2] == ["docker", "run"] for command in metadata["commands"])
+    reports = list((checkout / "build").rglob("synth_1/*_utilization_synth.rpt"))
+    assert len(reports) == 1
+    values = task._parse_utilization(reports[0].read_text())
+    assert values["ff"] == 4
+    assert values["available_lut"] == 63400
+    assert (checkout / "build/timing.rpt").is_file()
+    assert reports[0].stat().st_uid == os.getuid()
+    assert len(result.log_paths) == 4

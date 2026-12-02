@@ -18,12 +18,29 @@ fpga_step = EvaluationStep(
 )
 ```
 
-`mcu-gen` se ejecuta en la imagen Docker seleccionada. Al terminar el contenedor,
-`vivado-fpga` se ejecuta localmente mediante `conda run` en `core-v-mini-mcu`
-(configurable con `conda_environment`), sobre el mismo checkout generado.
-Vivado debe estar disponible en ese entorno local, con su licencia si corresponde;
-no necesita estar instalado en Docker. Sin `docker_image`, ambos comandos utilizan
-Conda. Las placas admitidas son `pynq-z2`, `nexys-a7-100t`, `genesys2`,
+`mcu-gen` y `vivado-fpga` se ejecutan en la imagen Docker seleccionada, sobre el
+mismo checkout. La imagen debe incluir el soporte `VIVADO_ROOT` de X-HEEP (para
+pruebas locales, `ghcr.io/x-heep/x-heep/x-heep-toolchain:test`). Vivado se instala
+en el host y se indica con `vivado_root` en la configuracion del step o mediante
+`VIVADO_ROOT` / `XILINX_VIVADO`, en ese orden de prioridad. Por ejemplo:
+
+```python
+config={"composer": composer, "gr_heep_path": GR_HEEP_PATH,
+        "docker_image": "ghcr.io/x-heep/x-heep/x-heep-toolchain:test",
+        "vivado_root": Path("/home/joselu/Xilinx/2025.2/Vivado"),
+        "fpga_board": "nexys-a7-100t"}
+```
+
+Se valida `settings64.sh` y se monta la instalacion en su misma ruta, en modo
+lectura. Para los layouts `Xilinx/2025.2/Vivado` y `Xilinx/Vivado/2025.2` (tambien
+AMD), se monta la raiz Xilinx/AMD para incluir componentes compartidos. El perfil
+de la imagen activa Vivado y mantiene Python de Conda dentro del contenedor.
+La instalacion debe incluir el dispositivo y la licencia necesarios.
+El step FPGA de `use_cases/date_experiments/run.py` usa la imagen `test` por
+defecto; se puede sustituir con `GENIO_XHEEP_FPGA_DOCKER_IMAGE` sin cambiar la
+imagen de simulacion Verilator.
+Sin `docker_image`, ambos comandos utilizan Conda local como antes.
+Las placas admitidas son `pynq-z2`, `nexys-a7-100t`, `genesys2`,
 `aup-zu3`, `zcu102` y `zcu104`. El flujo ejecuta `mcu-gen` y `vivado-fpga`;
 este último también puede ejecutar implementación y generar un bitstream. Se
 exige el informe de utilización de síntesis de Vivado y se guarda su ruta junto
@@ -80,8 +97,9 @@ Una shell
 los argumentos se transmiten literalmente, sin interpolarlos como codigo shell.
 La imagen debe aceptar comandos mediante su entrypoint y proporcionar ese perfil.
 Los contenedores se eliminan al terminar y mediante `on_timeout` si vence el step.
-Solo se monta el checkout: rutas externas absolutas y enlaces a ficheros fuera de
-ese arbol no estan disponibles dentro del contenedor. Docker debe usar un daemon
+En simulacion solo se monta el checkout; en sintesis FPGA tambien se monta la
+instalacion Xilinx en modo lectura. Otras rutas externas absolutas y enlaces a
+ficheros fuera de esos arboles no estan disponibles. Docker debe usar un daemon
 local con acceso al workspace. `docker_tool` permite cambiar el ejecutable Docker.
 
 Los archivos nacen con el propietario del host, sin `chown` recursivo ni contenedor

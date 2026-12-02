@@ -61,9 +61,9 @@ FPGA_PART = "xa7a100tcsg324-1I"
 XHEEP_FPGA_BOARD = "nexys-a7-100t"
 HLS_TIMEOUT_SECONDS = 10 * 60
 XHEEP_TIMEOUT_SECONDS = 15 * 60
-XHEEP_FPGA_TIMEOUT_SECONDS = 20 * 60
+XHEEP_FPGA_TIMEOUT_SECONDS = 30 * 60
 XHEEP_DOCKER_IMAGE = os.environ.get(
-    "GENIO_XHEEP_DOCKER_IMAGE", "ghcr.io/x-heep/x-heep/x-heep-toolchain:prueba"
+    "GENIO_XHEEP_DOCKER_IMAGE", "ghcr.io/x-heep/x-heep/x-heep-toolchain:v1.0.6"
 )
 
 
@@ -117,7 +117,7 @@ def main(case_name) -> None:
     )"""
 
     algorithm = RandomSearch(
-        max_evaluations=8,
+        max_evaluations=4,
         batch_size=4,
         balanced=True
     )
@@ -172,7 +172,7 @@ def main(case_name) -> None:
         task_class=XHeepFPGASynthesisTask,
         config={
             **xheep_verilator_step.config,
-            "conda_environment": "core-v-mini-mcu",
+            "docker_image": XHEEP_DOCKER_IMAGE,
             "fpga_board": XHEEP_FPGA_BOARD,
         },
         timeout_seconds=XHEEP_FPGA_TIMEOUT_SECONDS,
@@ -254,7 +254,7 @@ def main(case_name) -> None:
             evaluation_workflow=workflow,
             statistics=statistics,
             objective_set=objective_set,
-            #keep_all_individuals=True,
+            keep_all_individuals=True,
         ).run()
     finally:
         signal.signal(signal.SIGTERM, previous_sigterm)
@@ -279,6 +279,10 @@ if __name__ == "__main__":
         "genio_trans_mem_mem_periodic_saturation",
         "genio_trans_mem_mem_burst_saturation",
         "genio_trans_mem_mem_bernoulli_saturation",
+    ]
+
+    case_name_list = [
+        "genio_trans_mem_mem"
     ]
 
     for case_name in case_name_list:

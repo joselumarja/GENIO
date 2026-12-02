@@ -27,6 +27,7 @@ def test_date_experiment_includes_fpga_objectives(tmp_path, monkeypatch):
     captured = {}
     monkeypatch.setenv("GENIO_VITIS_VERSION", "2024.1")
     monkeypatch.setenv("GENIO_OUTPUT_DIR", str(tmp_path))
+    monkeypatch.delenv("GENIO_XHEEP_FPGA_DOCKER_IMAGE", raising=False)
     monkeypatch.setattr(run, "first_input_image", lambda path: tmp_path / "image.png")
 
     class FakeSession:
@@ -52,8 +53,8 @@ def test_date_experiment_includes_fpga_objectives(tmp_path, monkeypatch):
     assert fpga.config["fpga_board"] == "nexys-a7-100t"
     assert fpga.config["composer"] is steps[-2].config["composer"]
     assert steps[-2].config["docker_image"] == run.XHEEP_DOCKER_IMAGE
-    assert fpga.config["docker_image"] == run.XHEEP_DOCKER_IMAGE
-    assert fpga.config["conda_environment"] == "core-v-mini-mcu"
+    assert fpga.config["docker_image"] == "ghcr.io/x-heep/x-heep/x-heep-toolchain:test"
+    assert "conda_environment" not in fpga.config
     assert "hls_image_pipeline_synthesis.rtl_hls_synthesis" in fpga.required_artifacts
     objectives = {objective.metric for objective in captured["objective_set"].objectives}
     assert {
