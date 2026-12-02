@@ -15,7 +15,7 @@ from pathlib import Path
 from random import Random
 
 
-ROOT = Path(__file__).resolve().parents[2]
+ROOT = Path("/home/joseluismira/GENIO")
 sys.path.insert(0, str(ROOT / "src"))
 
 from genio import (  # noqa: E402
@@ -42,7 +42,7 @@ SCENARIO = (
     ROOT
     / "use_cases/goat_bleating_classification/scenarios/goat_bleating_classification_preprocessing.json"
 )
-UCAUDIO_PATH = Path("/home/joselu/Universidad/Doctorado/UCAudio")
+UCAUDIO_PATH = Path("/home/joseluismira/UCAudio")
 UCAUDIO_FILES_PATH = UCAUDIO_PATH / "src"
 TEMPLATES_PATH = ROOT / "use_cases/goat_bleating_classification/templates"
 VENV_PATH = UCAUDIO_PATH / "venv"
@@ -50,8 +50,8 @@ DATASET_PATH = UCAUDIO_PATH / "goat_bleatings"
 EPOCHS = 100
 BATCH_SIZE = 32
 SEED = 0
-MAX_EVALUATIONS = 100
-MAX_WORKERS = 1
+MAX_EVALUATIONS = 1000
+MAX_WORKERS = 8
 
 def main() -> None:
 
@@ -80,8 +80,8 @@ def main() -> None:
     )"""
 
     algorithm = GeneticSearch(
-        population_size=20,
-        max_generations=2,
+        population_size=100,
+        max_generations=20,
         balanced_initialization=False,
         random=Random(SEED)
     )
