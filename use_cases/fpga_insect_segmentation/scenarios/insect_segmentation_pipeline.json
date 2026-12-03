@@ -3,8 +3,8 @@
   "description": "Search space for insect segmentation using resize, grayscale preprocessing, histogram equalization, inverse thresholding and configurable morphology.",
   "resources": {
     "datasets": {
-      "images": "proyecto_heredado/SolutionSearcher/Images",
-      "masks": "proyecto_heredado/SolutionSearcher/Masks"
+      "images": "Background_Extraction_Grayscale/Images",
+      "masks": "Background_Extraction_Grayscale/Masks"
     }
   },
   "design_spaces": {

@@ -32,7 +32,7 @@ from genio import (  # noqa: E402
     CSVStatisticsCollector,
     EvaluationStep,
     EvaluationWorkflow,
-    GeneticSearch,
+    GridSearch,
     MetricObjective,
     MinMaxNormalizer,
     NormalizationScope,
@@ -48,51 +48,50 @@ from genio_use_cases.image_pipeline import (  # noqa: E402
     PythonImageFunctionalTask,
     PythonImagePipelineComposer,
 )
-from use_cases.insect_segmentation.hardware_objective import (  # noqa: E402
+from use_cases.fpga_insect_segmentation.hardware_objective import (  # noqa: E402
     HardwareUtilizationObjective,
 )
 
 
-SCENARIO_PATH = ROOT / "use_cases/insect_segmentation/scenarios/insect_segmentation_pipeline.json"
+SCENARIO_PATH = ROOT / "use_cases/fpga_insect_segmentation/scenarios/tfg_pipeline.json"
 DEFINITIONS_PATH = ROOT / "search_space/stages/definitions"
-HLS_TEMPLATES_PATH = ROOT / "use_cases/insect_segmentation/hls_templates/vitis_vision_image_pipeline"
-HLS_IMPLEMENTATIONS_INCLUDE_PATH = ROOT / "use_cases/insect_segmentation/hls_templates/vitis_vision_image_pipeline/include"
-IMAGES_PATH = Path(os.environ.get(
-    "GENIO_IMAGES_PATH", "/home/joselu/Universidad/Doctorado/Datasets/Olive_Fly_Grayscale/Images"
-))
-MASKS_PATH = Path(os.environ.get(
-    "GENIO_MASKS_PATH", "/home/joselu/Universidad/Doctorado/Datasets/Olive_Fly_Grayscale/Masks"
-))
-VITIS_LIBRARIES_PATH = Path(os.environ.get("VITIS_LIBRARIES_PATH", ROOT / "Vitis_Libraries"))
-OUTPUT_DIR = Path(os.environ.get("GENIO_OUTPUT_DIR", ROOT / "tmp/insect_genetic_search"))
+HLS_TEMPLATES_PATH = ROOT / "use_cases/fpga_insect_segmentation/hls_templates/vitis_vision_image_pipeline"
+HLS_IMPLEMENTATIONS_INCLUDE_PATH = ROOT / "use_cases/fpga_insect_segmentation/hls_templates/vitis_vision_image_pipeline/include"
+
+DATASETS_PATH = Path(os.environ.get("DATASETS_PATH"))
+IMAGES_PATH = DATASETS_PATH / "Olive_Fly_Grayscale/Images"
+MASKS_PATH = DATASETS_PATH / "Olive_Fly_Grayscale/Masks"
+
+VITIS_LIBRARIES_PATH = Path(os.environ.get("VITIS_LIBRARIES_PATH"))
+VITIS_VERSION = Path(os.environ["XILINX_VITIS"]).name
+OUTPUT_DIR = Path(os.environ.get("GENIO_OUTPUT_DIR", ROOT / "tmp/tfg_insect_segmentation"))
+
+MAX_WORKERS = int(os.environ.get("GENIO_MAX_WORKERS_FPGA_IMPL", os.cpu_count()))
 
 OBJECTIVE_WEIGHTS = {"f1": 0.5, "hardware": 0.5}
 ROWS = 3840
 COLS = 2160
-FPGA_PART = "xa7a100tcsg324-1I"
+FPGA_PART = " xczu3eg-sbva484-1-i"
 HLS_TIMEOUT_SECONDS = 30 * 60
 
 
 def main() -> None:
     """Evaluate pipeline and HLS genes"""
 
-    source = SearchSpace(SCENARIO_PATH, DEFINITIONS_PATH).scenario
-    scenario = replace(
-        source,
-        design_spaces={"hls": source.design_spaces["hls"]},
-        domain_order=tuple(domain for domain in source.domain_order if domain != "system"),
-    )
-    search_space = SearchSpace.from_scenario(scenario)
-    population_size = int(os.environ.get("GENIO_POPULATION_SIZE", 16))
+    search_space = SearchSpace(SCENARIO_PATH, DEFINITIONS_PATH)
+
+
+    #SEARCH ALGORITHM
+
     scalarizer = WeightedMeanScalarizer(weights=OBJECTIVE_WEIGHTS)
-    algorithm = GeneticSearch(
-        population_size=population_size,
-        max_generations=int(os.environ.get("GENIO_GENERATIONS", 5)),
-        mutation_probability=float(os.environ.get("GENIO_MUTATION_PROBABILITY", "0.05")),
-        balanced_initialization=True,
-        random=Random(int(os.environ.get("GENIO_SEED", "0"))),
-        global_best_scalarizer=scalarizer,
+
+    algorithm = GridSearch(
+        batch_size=MAX_WORKERS
     )
+
+
+    #STEPS
+
     functional_step = EvaluationStep(
         id="python_image_functional",
         task_class=PythonImageFunctionalTask,
@@ -105,6 +104,7 @@ def main() -> None:
             "metrics": ("mask_f1",),
         },
     )
+
     hls_step = EvaluationStep(
         id="hls_image_pipeline_synthesis",
         task_class=HLSImagePipelineSynthesisTask,
@@ -112,19 +112,20 @@ def main() -> None:
             "composer": HLSImagePipelineComposer(
                 DEFINITIONS_PATH,
                 templates_path=HLS_TEMPLATES_PATH,
-                vitis_version=(
-                    os.environ.get("GENIO_VITIS_VERSION")
-                    or Path(os.environ["XILINX_VITIS"]).name
-                ),
+                vitis_version=VITIS_VERSION,
                 image_type="XF_8UC1",
                 rows=ROWS,
                 cols=COLS,
-                interface="safa_fifo",
+                interface="axi_stream",
             ),
             "part": FPGA_PART,
         },
         timeout_seconds=HLS_TIMEOUT_SECONDS,
     )
+
+
+    #OBJECTIVES
+
     objective_set = ObjectiveSet(
         (
             MetricObjective(
@@ -137,6 +138,10 @@ def main() -> None:
         normalizer=MinMaxNormalizer(scope=NormalizationScope.BATCH),
         scalarizer=scalarizer,
     )
+
+
+    #OPTIMIZATION SESSION
+
     session = OptimizationSession(
         id="insect_genetic_search",
         run_id="insect_genetic_search",
@@ -151,10 +156,13 @@ def main() -> None:
             "vitis_libraries_path": str(VITIS_LIBRARIES_PATH.resolve()),
             "hls_include_paths": [str(HLS_IMPLEMENTATIONS_INCLUDE_PATH.resolve())],
         },
-        keep_all_individuals=False,
+        #keep_all_individuals=True,
     )
 
     result = session.run()
+
+
+    #RESULTS
 
     print(f"Evaluations: {len(result.evaluations)}")
     for individual in result.best_individuals:

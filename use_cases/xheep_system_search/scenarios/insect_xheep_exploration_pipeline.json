@@ -3,8 +3,8 @@
   "description": "Reduced insect segmentation search space sized for complete HLS, SAFA and X-HEEP/Verilator exploration.",
   "resources": {
     "datasets": {
-      "images": "proyecto_heredado/SolutionSearcher/Images",
-      "masks": "proyecto_heredado/SolutionSearcher/Masks"
+      "images": "Background_Extraction_Grayscale/Images",
+      "masks": "Background_Extraction_Grayscale/Masks"
     }
   },
   "design_spaces": {

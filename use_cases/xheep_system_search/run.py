@@ -37,16 +37,16 @@ from genio_use_cases.xheep import (  # noqa: E402
 )
 
 
-IMAGES_PATH = Path("/home/joseluismira/Datasets/Background_Extraction_Grayscale/Images")
-MASKS_PATH = Path("/home/joseluismira/Datasets/Background_Extraction_Grayscale/Masks")
+IMAGES_PATH = Path("/home/joselu/Universidad/Doctorado/Datasets/Background_Extraction_Grayscale/Images")
+MASKS_PATH = Path("/home/joselu/Universidad/Doctorado/Datasets/Background_Extraction_Grayscale/Masks")
 VITIS_LIBRARIES_PATH = Path(
     os.environ.get("VITIS_LIBRARIES_PATH", ROOT / "Vitis_Libraries")
 )
 DEFINITIONS_PATH = ROOT / "search_space/stages/definitions"
-HLS_TEMPLATES_PATH = ROOT / "use_cases/insect_segmentation/hls_templates/vitis_vision_image_pipeline"
-HLS_IMPLEMENTATIONS_INCLUDE_PATH = ROOT / "use_cases/insect_segmentation/hls_templates/vitis_vision_image_pipeline/include"
-GR_HEEP_TEMPLATES_PATH = ROOT / "use_cases/date_experiments/gr_heep_templates"
-GR_HEEP_PATH = Path("/home/joseluismira/GEN-HEEP")
+HLS_TEMPLATES_PATH = ROOT / "use_cases/xheep_system_search/hls_templates/vitis_vision_image_pipeline"
+HLS_IMPLEMENTATIONS_INCLUDE_PATH = ROOT / "use_cases/xheep_system_search/hls_templates/vitis_vision_image_pipeline/include"
+GR_HEEP_TEMPLATES_PATH = ROOT / "use_cases/xheep_system_search/gr_heep_templates"
+GR_HEEP_PATH = Path("/home/joselu/Universidad/Doctorado/GEN-HEEP")
 
 POPULATION_SIZE = int(os.environ.get("GENIO_POPULATION_SIZE", 64))
 GENERATIONS = int(os.environ.get("GENIO_GENERATIONS", 10))
@@ -105,7 +105,7 @@ def main(case_name) -> None:
     )
 
     search_space = SearchSpace(
-        ROOT / "use_cases/insect_segmentation/scenarios/insect_xheep_exploration_pipeline.json",
+        ROOT / "use_cases/xheep_system_search/scenarios/insect_xheep_exploration_pipeline.json",
         DEFINITIONS_PATH,
     )
 
