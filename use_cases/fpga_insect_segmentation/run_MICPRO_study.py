@@ -73,7 +73,7 @@ OBJECTIVE_WEIGHTS = {"f1": 0.5, "hardware": 0.5}
 ROWS = 3840
 COLS = 2160
 FPGA_PART = " xczu3eg-sbva484-1-i"
-HLS_TIMEOUT_SECONDS = 30 * 60
+HLS_TIMEOUT_SECONDS = 45 * 60
 
 GENERATIONS = 20
 POPULATION_SIZE = 100
@@ -161,7 +161,7 @@ def main() -> None:
         evaluation_workflow=EvaluationWorkflow((functional_step, hls_step)),
         statistics=PopulationAnalysisCollector(OUTPUT_DIR / "statistics"),
         objective_set=objective_set,
-        max_workers=16,
+        max_workers=MAX_WORKERS,
         work_dir=OUTPUT_DIR / "work",
         execution_metadata={
             "vitis_libraries_path": str(VITIS_LIBRARIES_PATH.resolve()),

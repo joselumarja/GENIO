@@ -36,22 +36,25 @@ from genio_use_cases.xheep import (  # noqa: E402
     XHeepVerilatorSimulationTask,
 )
 
-
-IMAGES_PATH = Path("/home/joselu/Universidad/Doctorado/Datasets/Background_Extraction_Grayscale/Images")
-MASKS_PATH = Path("/home/joselu/Universidad/Doctorado/Datasets/Background_Extraction_Grayscale/Masks")
-VITIS_LIBRARIES_PATH = Path(
-    os.environ.get("VITIS_LIBRARIES_PATH", ROOT / "Vitis_Libraries")
-)
+SCENARIO_PATH = ROOT / "use_cases/xheep_system_search/scenarios/insect_xheep_exploration_pipeline.json"
 DEFINITIONS_PATH = ROOT / "search_space/stages/definitions"
 HLS_TEMPLATES_PATH = ROOT / "use_cases/xheep_system_search/hls_templates/vitis_vision_image_pipeline"
 HLS_IMPLEMENTATIONS_INCLUDE_PATH = ROOT / "use_cases/xheep_system_search/hls_templates/vitis_vision_image_pipeline/include"
 GR_HEEP_TEMPLATES_PATH = ROOT / "use_cases/xheep_system_search/gr_heep_templates"
-GR_HEEP_PATH = Path("/home/joselu/Universidad/Doctorado/GEN-HEEP")
+GR_HEEP_PATH = Path(os.environ.get("GEN_HEEP_PATH"))
 
-POPULATION_SIZE = int(os.environ.get("GENIO_POPULATION_SIZE", 64))
-GENERATIONS = int(os.environ.get("GENIO_GENERATIONS", 10))
-MAX_WORKERS = int(os.environ.get("GENIO_MAX_WORKERS", 64))
-SEED = int(os.environ.get("GENIO_SEED", "0"))
+DATASETS_PATH = Path(os.environ.get("DATASETS_PATH"))
+IMAGES_PATH = DATASETS_PATH / "Olive_Fly_Grayscale/Images"
+MASKS_PATH = DATASETS_PATH / "Olive_Fly_Grayscale/Masks"
+
+VITIS_LIBRARIES_PATH = Path(os.environ.get("VITIS_LIBRARIES_PATH"))
+VITIS_VERSION = Path(os.environ["XILINX_VITIS"]).name
+
+MAX_WORKERS = int(os.environ.get("GENIO_MAX_WORKERS_FPGA_IMPL", os.cpu_count()))
+
+GENERATIONS = 10
+POPULATION_SIZE = 128
+SEED = 0
 
 # QVGA
 ROWS = 320
@@ -97,30 +100,25 @@ def vitis_version() -> str:
 def main(case_name) -> None:
     """Build and execute the complete multi-generation exploration."""
 
-    output_dir = Path(
-        os.environ.get(
-            "GENIO_OUTPUT_DIR",
-            ROOT / f"tmp/insect_xheep_nsga2_population_search_{case_name}",
-        )
-    )
+    output_dir = Path(ROOT / f"tmp/insect_xheep_search_{case_name}")
 
     search_space = SearchSpace(
         ROOT / "use_cases/xheep_system_search/scenarios/insect_xheep_exploration_pipeline.json",
         DEFINITIONS_PATH,
     )
 
-    """algorithm = NSGA2Search(
+    algorithm = NSGA2Search(
         population_size=POPULATION_SIZE,
         max_generations=GENERATIONS,
         eliminate_duplicates=True,
         seed=SEED,
-    )"""
+    )
 
-    algorithm = RandomSearch(
+    """algorithm = RandomSearch(
         max_evaluations=4,
         batch_size=4,
         balanced=True
-    )
+    )"""
 
     functional_step = EvaluationStep(
         id="python_image_functional",
@@ -254,7 +252,7 @@ def main(case_name) -> None:
             evaluation_workflow=workflow,
             statistics=statistics,
             objective_set=objective_set,
-            keep_all_individuals=True,
+            #keep_all_individuals=True,
         ).run()
     finally:
         signal.signal(signal.SIGTERM, previous_sigterm)
