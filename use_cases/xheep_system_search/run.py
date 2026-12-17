@@ -65,9 +65,7 @@ XHEEP_FPGA_BOARD = "nexys-a7-100t"
 HLS_TIMEOUT_SECONDS = 10 * 60
 XHEEP_TIMEOUT_SECONDS = 15 * 60
 XHEEP_FPGA_TIMEOUT_SECONDS = 30 * 60
-XHEEP_DOCKER_IMAGE = os.environ.get(
-    "GENIO_XHEEP_DOCKER_IMAGE", "ghcr.io/x-heep/x-heep/x-heep-toolchain:v1.0.6"
-)
+XHEEP_DOCKER_IMAGE = "ghcr.io/x-heep/x-heep/x-heep-toolchain:v1.0.6"
 
 
 def stop_on_signal(signum, _frame) -> None:
@@ -107,18 +105,18 @@ def main(case_name) -> None:
         DEFINITIONS_PATH,
     )
 
-    algorithm = NSGA2Search(
+    """algorithm = NSGA2Search(
         population_size=POPULATION_SIZE,
         max_generations=GENERATIONS,
         eliminate_duplicates=True,
         seed=SEED,
-    )
+    )"""
 
-    """algorithm = RandomSearch(
+    algorithm = RandomSearch(
         max_evaluations=4,
         batch_size=4,
         balanced=True
-    )"""
+    )
 
     functional_step = EvaluationStep(
         id="python_image_functional",
@@ -252,7 +250,7 @@ def main(case_name) -> None:
             evaluation_workflow=workflow,
             statistics=statistics,
             objective_set=objective_set,
-            #keep_all_individuals=True,
+            keep_all_individuals=True,
         ).run()
     finally:
         signal.signal(signal.SIGTERM, previous_sigterm)

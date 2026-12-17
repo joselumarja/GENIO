@@ -245,6 +245,7 @@ class NSGA2Search(SearchAlgorithm):
                 genes are not integers, or the initial population has the
                 wrong size.
         """
+        #TODO: Comprobaciones repetidas
         self._validate_configuration(
             population_size=population_size,
             max_generations=max_generations,

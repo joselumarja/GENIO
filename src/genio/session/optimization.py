@@ -221,13 +221,16 @@ class OptimizationSession:
         try:
             return self._run()
         finally:
-            if self._checkpoint_store is not None:
-                self._checkpoint_store.release_session_lease()
-            if self.evaluation_cache is not None:
-                try:
-                    self.evaluation_cache.clear()
-                except OSError as exc:
-                    warnings.warn(f"Could not remove session cache: {exc}", RuntimeWarning)
+            try:
+                if self._checkpoint_store is not None:
+                    self._checkpoint_store.release_session_lease()
+                if self.evaluation_cache is not None:
+                    try:
+                        self.evaluation_cache.clear()
+                    except OSError as exc:
+                        warnings.warn(f"Could not remove session cache: {exc}", RuntimeWarning)
+            finally:
+                self.algorithm.close()
 
     def _run(self) -> SearchResult:
         """Execute the loop while :meth:`run` owns lease cleanup."""
