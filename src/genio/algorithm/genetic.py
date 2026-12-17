@@ -111,6 +111,7 @@ class GeneticSearch(SearchAlgorithm):
                 invalid, or if a non-default starting generation lacks an
                 initial population.
         """
+        #TODO: MOVERLO A UN ARCHIVO COMUN PARA LOS ALGORITMOS POBLACIONALES, O BIEN INCLUIR LA CONFIGURACION EN SEARCH ALGORITHM COMO validate_populational_configuration
         self._validate_configuration(
             population_size=population_size,
             mutation_probability=mutation_probability,

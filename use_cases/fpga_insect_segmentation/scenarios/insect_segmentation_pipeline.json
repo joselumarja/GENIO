@@ -3,15 +3,34 @@
   "description": "Search space for insect segmentation using resize, grayscale preprocessing, histogram equalization, inverse thresholding and configurable morphology.",
   "resources": {
     "datasets": {
-      "images": "Background_Extraction_Grayscale/Images",
-      "masks": "Background_Extraction_Grayscale/Masks"
+      "images": "Background_Extraction/Images",
+      "masks": "Background_Extraction/Masks"
     }
   },
   "design_spaces": {
+    "hls": {
+      "clock": {
+        "type": "constant",
+        "value": 10
+      },
+      "flow_target": {
+        "type": "constant",
+        "value": "vivado"
+      },
+      "npc": {
+        "type": "constant",
+        "value": "XF_NPPC1"
+      },
+      "use_uram": {
+        "type": "constant",
+        "value": false
+      }
+    },
     "pipeline": [
     {
       "slot": 0,
       "candidates": [
+        { "stage": "nop"},
         {
           "stage": "resize",
           "parameters": {
@@ -163,8 +182,8 @@
           "stage": "erode",
           "parameters": {
             "kernel_shape": {
-              "type": "constant",
-              "value": "rect"
+              "type": "choice",
+              "values": ["rect", "ellipse", "cross"]
             },
             "kernel_rows": {
               "type": "integer_range",
@@ -182,14 +201,17 @@
               "type": "constant",
               "value": 1
             }
-          }
+          },
+          "constraints": [
+            "@kernel_rows == @kernel_cols"
+          ]
         },
         {
           "stage": "dilate",
           "parameters": {
             "kernel_shape": {
-              "type": "constant",
-              "value": "rect"
+              "type": "choice",
+              "values": ["rect", "ellipse", "cross"]
             },
             "kernel_rows": {
               "type": "integer_range",
@@ -207,14 +229,17 @@
               "type": "constant",
               "value": 1
             }
-          }
+          },
+          "constraints": [
+            "@kernel_rows == @kernel_cols"
+          ]
         },
         {
           "stage": "morph_open",
           "parameters": {
             "kernel_shape": {
-              "type": "constant",
-              "value": "rect"
+              "type": "choice",
+              "values": ["rect", "ellipse", "cross"]
             },
             "kernel_rows": {
               "type": "integer_range",
@@ -232,14 +257,17 @@
               "type": "constant",
               "value": 1
             }
-          }
+          },
+          "constraints": [
+            "@kernel_rows == @kernel_cols"
+          ]
         },
         {
           "stage": "morph_close",
           "parameters": {
             "kernel_shape": {
-              "type": "constant",
-              "value": "rect"
+              "type": "choice",
+              "values": ["rect", "ellipse", "cross"]
             },
             "kernel_rows": {
               "type": "integer_range",
@@ -257,7 +285,10 @@
               "type": "constant",
               "value": 1
             }
-          }
+          },
+          "constraints": [
+            "@kernel_rows == @kernel_cols"
+          ]
         }
       ]
     },
@@ -271,8 +302,8 @@
           "stage": "erode",
           "parameters": {
             "kernel_shape": {
-              "type": "constant",
-              "value": "rect"
+              "type": "choice",
+              "values": ["rect", "ellipse", "cross"]
             },
             "kernel_rows": {
               "type": "integer_range",
@@ -290,14 +321,17 @@
               "type": "constant",
               "value": 1
             }
-          }
+          },
+          "constraints": [
+            "@kernel_rows == @kernel_cols"
+          ]
         },
         {
           "stage": "dilate",
           "parameters": {
             "kernel_shape": {
-              "type": "constant",
-              "value": "rect"
+              "type": "choice",
+              "values": ["rect", "ellipse", "cross"]
             },
             "kernel_rows": {
               "type": "integer_range",
@@ -315,14 +349,17 @@
               "type": "constant",
               "value": 1
             }
-          }
+          },
+          "constraints": [
+            "@kernel_rows == @kernel_cols"
+          ]
         },
         {
           "stage": "morph_open",
           "parameters": {
             "kernel_shape": {
-              "type": "constant",
-              "value": "rect"
+              "type": "choice",
+              "values": ["rect", "ellipse", "cross"]
             },
             "kernel_rows": {
               "type": "integer_range",
@@ -340,14 +377,17 @@
               "type": "constant",
               "value": 1
             }
-          }
+          },
+          "constraints": [
+            "@kernel_rows == @kernel_cols"
+          ]
         },
         {
           "stage": "morph_close",
           "parameters": {
             "kernel_shape": {
-              "type": "constant",
-              "value": "rect"
+              "type": "choice",
+              "values": ["rect", "ellipse", "cross"]
             },
             "kernel_rows": {
               "type": "integer_range",
@@ -365,7 +405,10 @@
               "type": "constant",
               "value": 1
             }
-          }
+          },
+          "constraints": [
+            "@kernel_rows == @kernel_cols"
+          ]
         }
       ]
     },
@@ -379,8 +422,8 @@
           "stage": "erode",
           "parameters": {
             "kernel_shape": {
-              "type": "constant",
-              "value": "rect"
+              "type": "choice",
+              "values": ["rect", "ellipse", "cross"]
             },
             "kernel_rows": {
               "type": "integer_range",
@@ -398,14 +441,17 @@
               "type": "constant",
               "value": 1
             }
-          }
+          },
+          "constraints": [
+            "@kernel_rows == @kernel_cols"
+          ]
         },
         {
           "stage": "dilate",
           "parameters": {
             "kernel_shape": {
-              "type": "constant",
-              "value": "rect"
+              "type": "choice",
+              "values": ["rect", "ellipse", "cross"]
             },
             "kernel_rows": {
               "type": "integer_range",
@@ -423,14 +469,17 @@
               "type": "constant",
               "value": 1
             }
-          }
+          },
+          "constraints": [
+            "@kernel_rows == @kernel_cols"
+          ]
         },
         {
           "stage": "morph_open",
           "parameters": {
             "kernel_shape": {
-              "type": "constant",
-              "value": "rect"
+              "type": "choice",
+              "values": ["rect", "ellipse", "cross"]
             },
             "kernel_rows": {
               "type": "integer_range",
@@ -448,14 +497,17 @@
               "type": "constant",
               "value": 1
             }
-          }
+          },
+          "constraints": [
+            "@kernel_rows == @kernel_cols"
+          ]
         },
         {
           "stage": "morph_close",
           "parameters": {
             "kernel_shape": {
-              "type": "constant",
-              "value": "rect"
+              "type": "choice",
+              "values": ["rect", "ellipse", "cross"]
             },
             "kernel_rows": {
               "type": "integer_range",
@@ -473,7 +525,10 @@
               "type": "constant",
               "value": 1
             }
-          }
+          },
+          "constraints": [
+            "@kernel_rows == @kernel_cols"
+          ]
         }
       ]
     },
@@ -487,8 +542,8 @@
           "stage": "erode",
           "parameters": {
             "kernel_shape": {
-              "type": "constant",
-              "value": "rect"
+              "type": "choice",
+              "values": ["rect", "ellipse", "cross"]
             },
             "kernel_rows": {
               "type": "integer_range",
@@ -506,14 +561,17 @@
               "type": "constant",
               "value": 1
             }
-          }
+          },
+          "constraints": [
+            "@kernel_rows == @kernel_cols"
+          ]
         },
         {
           "stage": "dilate",
           "parameters": {
             "kernel_shape": {
-              "type": "constant",
-              "value": "rect"
+              "type": "choice",
+              "values": ["rect", "ellipse", "cross"]
             },
             "kernel_rows": {
               "type": "integer_range",
@@ -531,14 +589,17 @@
               "type": "constant",
               "value": 1
             }
-          }
+          },
+          "constraints": [
+            "@kernel_rows == @kernel_cols"
+          ]
         },
         {
           "stage": "morph_open",
           "parameters": {
             "kernel_shape": {
-              "type": "constant",
-              "value": "rect"
+              "type": "choice",
+              "values": ["rect", "ellipse", "cross"]
             },
             "kernel_rows": {
               "type": "integer_range",
@@ -556,14 +617,17 @@
               "type": "constant",
               "value": 1
             }
-          }
+          },
+          "constraints": [
+            "@kernel_rows == @kernel_cols"
+          ]
         },
         {
           "stage": "morph_close",
           "parameters": {
             "kernel_shape": {
-              "type": "constant",
-              "value": "rect"
+              "type": "choice",
+              "values": ["rect", "ellipse", "cross"]
             },
             "kernel_rows": {
               "type": "integer_range",
@@ -581,7 +645,10 @@
               "type": "constant",
               "value": 1
             }
-          }
+          },
+          "constraints": [
+            "@kernel_rows == @kernel_cols"
+          ]
         }
       ]
     },
@@ -595,8 +662,8 @@
           "stage": "erode",
           "parameters": {
             "kernel_shape": {
-              "type": "constant",
-              "value": "rect"
+              "type": "choice",
+              "values": ["rect", "ellipse", "cross"]
             },
             "kernel_rows": {
               "type": "integer_range",
@@ -614,14 +681,17 @@
               "type": "constant",
               "value": 1
             }
-          }
+          },
+          "constraints": [
+            "@kernel_rows == @kernel_cols"
+          ]
         },
         {
           "stage": "dilate",
           "parameters": {
             "kernel_shape": {
-              "type": "constant",
-              "value": "rect"
+              "type": "choice",
+              "values": ["rect", "ellipse", "cross"]
             },
             "kernel_rows": {
               "type": "integer_range",
@@ -639,14 +709,17 @@
               "type": "constant",
               "value": 1
             }
-          }
+          },
+          "constraints": [
+            "@kernel_rows == @kernel_cols"
+          ]
         },
         {
           "stage": "morph_open",
           "parameters": {
             "kernel_shape": {
-              "type": "constant",
-              "value": "rect"
+              "type": "choice",
+              "values": ["rect", "ellipse", "cross"]
             },
             "kernel_rows": {
               "type": "integer_range",
@@ -664,14 +737,17 @@
               "type": "constant",
               "value": 1
             }
-          }
+          },
+          "constraints": [
+            "@kernel_rows == @kernel_cols"
+          ]
         },
         {
           "stage": "morph_close",
           "parameters": {
             "kernel_shape": {
-              "type": "constant",
-              "value": "rect"
+              "type": "choice",
+              "values": ["rect", "ellipse", "cross"]
             },
             "kernel_rows": {
               "type": "integer_range",
@@ -689,7 +765,10 @@
               "type": "constant",
               "value": 1
             }
-          }
+          },
+          "constraints": [
+            "@kernel_rows == @kernel_cols"
+          ]
         }
       ]
     },
@@ -703,8 +782,8 @@
           "stage": "erode",
           "parameters": {
             "kernel_shape": {
-              "type": "constant",
-              "value": "rect"
+              "type": "choice",
+              "values": ["rect", "ellipse", "cross"]
             },
             "kernel_rows": {
               "type": "integer_range",
@@ -722,14 +801,17 @@
               "type": "constant",
               "value": 1
             }
-          }
+          },
+          "constraints": [
+            "@kernel_rows == @kernel_cols"
+          ]
         },
         {
           "stage": "dilate",
           "parameters": {
             "kernel_shape": {
-              "type": "constant",
-              "value": "rect"
+              "type": "choice",
+              "values": ["rect", "ellipse", "cross"]
             },
             "kernel_rows": {
               "type": "integer_range",
@@ -747,14 +829,17 @@
               "type": "constant",
               "value": 1
             }
-          }
+          },
+          "constraints": [
+            "@kernel_rows == @kernel_cols"
+          ]
         },
         {
           "stage": "morph_open",
           "parameters": {
             "kernel_shape": {
-              "type": "constant",
-              "value": "rect"
+              "type": "choice",
+              "values": ["rect", "ellipse", "cross"]
             },
             "kernel_rows": {
               "type": "integer_range",
@@ -772,14 +857,17 @@
               "type": "constant",
               "value": 1
             }
-          }
+          },
+          "constraints": [
+            "@kernel_rows == @kernel_cols"
+          ]
         },
         {
           "stage": "morph_close",
           "parameters": {
             "kernel_shape": {
-              "type": "constant",
-              "value": "rect"
+              "type": "choice",
+              "values": ["rect", "ellipse", "cross"]
             },
             "kernel_rows": {
               "type": "integer_range",
@@ -797,7 +885,10 @@
               "type": "constant",
               "value": 1
             }
-          }
+          },
+          "constraints": [
+            "@kernel_rows == @kernel_cols"
+          ]
         }
       ]
     },
@@ -811,8 +902,8 @@
           "stage": "erode",
           "parameters": {
             "kernel_shape": {
-              "type": "constant",
-              "value": "rect"
+              "type": "choice",
+              "values": ["rect", "ellipse", "cross"]
             },
             "kernel_rows": {
               "type": "integer_range",
@@ -830,14 +921,17 @@
               "type": "constant",
               "value": 1
             }
-          }
+          },
+          "constraints": [
+            "@kernel_rows == @kernel_cols"
+          ]
         },
         {
           "stage": "dilate",
           "parameters": {
             "kernel_shape": {
-              "type": "constant",
-              "value": "rect"
+              "type": "choice",
+              "values": ["rect", "ellipse", "cross"]
             },
             "kernel_rows": {
               "type": "integer_range",
@@ -855,14 +949,17 @@
               "type": "constant",
               "value": 1
             }
-          }
+          },
+          "constraints": [
+            "@kernel_rows == @kernel_cols"
+          ]
         },
         {
           "stage": "morph_open",
           "parameters": {
             "kernel_shape": {
-              "type": "constant",
-              "value": "rect"
+              "type": "choice",
+              "values": ["rect", "ellipse", "cross"]
             },
             "kernel_rows": {
               "type": "integer_range",
@@ -880,14 +977,17 @@
               "type": "constant",
               "value": 1
             }
-          }
+          },
+          "constraints": [
+            "@kernel_rows == @kernel_cols"
+          ]
         },
         {
           "stage": "morph_close",
           "parameters": {
             "kernel_shape": {
-              "type": "constant",
-              "value": "rect"
+              "type": "choice",
+              "values": ["rect", "ellipse", "cross"]
             },
             "kernel_rows": {
               "type": "integer_range",
@@ -905,7 +1005,10 @@
               "type": "constant",
               "value": 1
             }
-          }
+          },
+          "constraints": [
+            "@kernel_rows == @kernel_cols"
+          ]
         }
       ]
     },
@@ -919,8 +1022,8 @@
           "stage": "erode",
           "parameters": {
             "kernel_shape": {
-              "type": "constant",
-              "value": "rect"
+              "type": "choice",
+              "values": ["rect", "ellipse", "cross"]
             },
             "kernel_rows": {
               "type": "integer_range",
@@ -938,14 +1041,17 @@
               "type": "constant",
               "value": 1
             }
-          }
+          },
+          "constraints": [
+            "@kernel_rows == @kernel_cols"
+          ]
         },
         {
           "stage": "dilate",
           "parameters": {
             "kernel_shape": {
-              "type": "constant",
-              "value": "rect"
+              "type": "choice",
+              "values": ["rect", "ellipse", "cross"]
             },
             "kernel_rows": {
               "type": "integer_range",
@@ -963,14 +1069,17 @@
               "type": "constant",
               "value": 1
             }
-          }
+          },
+          "constraints": [
+            "@kernel_rows == @kernel_cols"
+          ]
         },
         {
           "stage": "morph_open",
           "parameters": {
             "kernel_shape": {
-              "type": "constant",
-              "value": "rect"
+              "type": "choice",
+              "values": ["rect", "ellipse", "cross"]
             },
             "kernel_rows": {
               "type": "integer_range",
@@ -988,14 +1097,17 @@
               "type": "constant",
               "value": 1
             }
-          }
+          },
+          "constraints": [
+            "@kernel_rows == @kernel_cols"
+          ]
         },
         {
           "stage": "morph_close",
           "parameters": {
             "kernel_shape": {
-              "type": "constant",
-              "value": "rect"
+              "type": "choice",
+              "values": ["rect", "ellipse", "cross"]
             },
             "kernel_rows": {
               "type": "integer_range",
@@ -1013,7 +1125,10 @@
               "type": "constant",
               "value": 1
             }
-          }
+          },
+          "constraints": [
+            "@kernel_rows == @kernel_cols"
+          ]
         }
       ]
     }

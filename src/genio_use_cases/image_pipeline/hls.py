@@ -211,13 +211,13 @@ class HLSImagePipelineComposer(Composer):
 
         files = {
             "src/pipeline.cpp": source,
-            "include/xf_fifo_utils.hpp": self._read_template("include/xf_fifo_utils.hpp"),
             "hls_config.cfg": self._render_hls_config(hls_design),
         }
-        if self.interface == "axi_stream":
-            files["include/xf_axi_stream_utils.hpp"] = self._read_template(
-                "include/xf_axi_stream_utils.hpp"
-            )
+        for include_path in sorted((self.templates_path / "include").rglob("*")):
+            if include_path.is_file():
+                files[include_path.relative_to(self.templates_path).as_posix()] = include_path.read_text(
+                    encoding="utf-8"
+                )
 
         return HLSExecutionPackage(
             files=files,
@@ -547,13 +547,12 @@ class HLSImagePipelineComposer(Composer):
         return lines
 
     def _template_name(self) -> str:
-        if self.interface == "fifo":
-            return "fifo_top.cpp.tpl"
-        if self.interface == "safa_fifo":
-            return "safa_fifo_top.cpp.tpl"
-        if self.interface == "axi_stream":
-            return "axi_stream_top.cpp.tpl"
-        raise ComposerError(f"Unsupported HLS image interface: {self.interface!r}.")
+        if not self.interface.strip() or "/" in self.interface or "\\" in self.interface:
+            raise ComposerError("HLS image interface must be a non-empty name without path separators.")
+        template_name = f"{self.interface}_top.cpp.tpl"
+        if not (self.templates_path / template_name).is_file():
+            raise ComposerError(f"HLS top template not found: {self.templates_path / template_name}.")
+        return template_name
 
     def _read_template(self, relative_path: str) -> str:
         return (self.templates_path / relative_path).read_text(encoding="utf-8")
@@ -680,7 +679,35 @@ class HLSImagePipelineComposer(Composer):
 
         kernel_rows = int(choice.parameters.get("kernel_rows", 3))
         kernel_cols = int(choice.parameters.get("kernel_cols", 3))
-        values = ", ".join("1" for _ in range(kernel_rows * kernel_cols))
+        kernel_shape = self._hls_literal(choice.parameters.get("kernel_shape", "rect"))
+        if kernel_rows <= 0 or kernel_cols <= 0 or kernel_rows % 2 == 0 or kernel_cols % 2 == 0:
+            raise ComposerError("Structuring elements require positive odd dimensions.")
+        if kernel_shape not in {"XF_SHAPE_RECT", "XF_SHAPE_CROSS", "XF_SHAPE_ELLIPSE"}:
+            raise ComposerError(f"Unsupported structuring element shape: {kernel_shape!r}.")
+
+        center_row = kernel_rows // 2
+        center_col = kernel_cols // 2
+        kernel: list[int] = []
+        for row in range(kernel_rows):
+            radius = 0
+            if kernel_shape == "XF_SHAPE_ELLIPSE" and center_row > 0:
+                dy = row - center_row
+                height_squared = center_row * center_row
+                target = 4 * center_col * center_col * (height_squared - dy * dy)
+                for x in range(center_col):
+                    threshold = height_squared * (2 * x + 1) ** 2
+                    # Match OpenCV's rounded ellipse half-width without floating point.
+                    if target > threshold or (target == threshold and x % 2 == 1):
+                        radius = x + 1
+            for col in range(kernel_cols):
+                active = (
+                    kernel_shape == "XF_SHAPE_RECT"
+                    or (kernel_shape == "XF_SHAPE_CROSS" and (row == center_row or col == center_col))
+                    or (kernel_shape == "XF_SHAPE_ELLIPSE" and center_col - radius <= col <= center_col + radius)
+                )
+                kernel.append(int(active))
+
+        values = ", ".join(str(value) for value in kernel)
         return [
             f"unsigned char kernel_{stage_index}[{kernel_rows * kernel_cols}] = {{{values}}};",
         ]

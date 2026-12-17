@@ -1,27 +1,21 @@
-"""Run insect F1 versus HLS hardware utilization genetic search.
+"""Compare search strategies on insect F1 and HLS resource utilization.
 
-Run ``python -m use_cases.insect_segmentation.run_genetic_search`` from the
-repository root after configuring Vitis (``XILINX_VITIS`` or
-``GENIO_VITIS_VERSION``), ``VITIS_LIBRARIES_PATH`` and the dataset paths
-``GENIO_IMAGES_PATH`` / ``GENIO_MASKS_PATH``.
-
-Each of FF, LUT, BRAM and DSP contributes 25% of the hardware subscore.
-F1 and hardware each receive 50% of the final fitness group weighting; edit
-RESOURCE_WEIGHTS in hardware_objective.py and OBJECTIVE_WEIGHTS below to tune them.
-The source scenario contains system genes, but this run has no system step:
-project to HLS plus pipeline with dataclasses.replace, preserving original slots.
-Batch min/max ranges are fitted anew per generation for selection, whereas the
-global winner uses the same weighted scalarizer on raw maximize-oriented values
-so winners across generations are comparable.
+Run from the repository root with DATASETS_PATH, XILINX_VITIS and
+VITIS_LIBRARIES_PATH configured. Use --algorithms to select the strategies.
+Each run gets its own output directory. The RL algorithms require optional
+dependencies. PPO uses unnormalized objectives; NSGA-II and MOEA/D optimize
+both objectives rather than the weighted scalar score. Q-learning uses a
+factorized MultiDiscrete approximation, not the original Envelope algorithm.
 """
 
 from __future__ import annotations
 
+import argparse
 import os
 import sys
-from dataclasses import replace
 from pathlib import Path
 from random import Random
+from uuid import uuid4
 
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -29,10 +23,14 @@ sys.path.insert(0, str(ROOT / "src"))
 sys.path.insert(0, str(ROOT))
 
 from genio import (  # noqa: E402
-    CSVStatisticsCollector,
-    PopulationAnalysisCollector,
+    PopulationStatisticsCollector,
     EvaluationStep,
     EvaluationWorkflow,
+    GymnasiumSearch,
+    MOEADSearch,
+    MOGymnasiumSearch,
+    NSGA2Search,
+    ParticleSwarmSearch,
     GeneticSearch,
     MetricObjective,
     MinMaxNormalizer,
@@ -60,12 +58,12 @@ HLS_TEMPLATES_PATH = ROOT / "use_cases/fpga_insect_segmentation/hls_templates/vi
 HLS_IMPLEMENTATIONS_INCLUDE_PATH = ROOT / "use_cases/fpga_insect_segmentation/hls_templates/vitis_vision_image_pipeline/include"
 
 DATASETS_PATH = Path(os.environ.get("DATASETS_PATH"))
-IMAGES_PATH = DATASETS_PATH / "Olive_Fly_Grayscale/Images"
-MASKS_PATH = DATASETS_PATH / "Olive_Fly_Grayscale/Masks"
+IMAGES_PATH = DATASETS_PATH / "Olive_Fly/Images"
+MASKS_PATH = DATASETS_PATH / "Olive_Fly/Masks"
 
 VITIS_LIBRARIES_PATH = Path(os.environ.get("VITIS_LIBRARIES_PATH"))
-VITIS_VERSION = Path(os.environ["XILINX_VITIS"]).name
-OUTPUT_DIR = Path(os.environ.get("GENIO_OUTPUT_DIR", ROOT / "tmp/insect_genetic_search"))
+VITIS_VERSION = Path(os.environ["XILINX_VITIS"]).parent.name
+OUTPUT_DIR = Path(os.environ.get("GENIO_OUTPUT_DIR", ROOT / "tmp/pipeline_experiment_MICPRO"))
 
 MAX_WORKERS = int(os.environ.get("GENIO_MAX_WORKERS_FPGA_IMPL", os.cpu_count()))
 
@@ -81,27 +79,9 @@ MUTATION_PROBABILITY = 0.05
 SEED = 0
 
 
-def main() -> None:
-    """Evaluate pipeline and HLS genes"""
+def main(algorithms:dict) -> None:
 
-    search_space = SearchSpace(SCENARIO_PATH, DEFINITIONS_PATH)
-
-
-    #SEARCH ALGORITHM
-
-    scalarizer = WeightedMeanScalarizer(weights=OBJECTIVE_WEIGHTS)
-
-    algorithm = GeneticSearch(
-        population_size=POPULATION_SIZE,
-        max_generations=GENERATIONS,
-        mutation_probability=MUTATION_PROBABILITY,
-        balanced_initialization=True,
-        random=Random(SEED),
-        global_best_scalarizer=scalarizer,
-    )
-
-
-    #STEPS
+    """Run each selected strategy with independent search and output state."""
 
     functional_step = EvaluationStep(
         id="python_image_functional",
@@ -124,10 +104,10 @@ def main() -> None:
                 DEFINITIONS_PATH,
                 templates_path=HLS_TEMPLATES_PATH,
                 vitis_version=VITIS_VERSION,
-                image_type="XF_8UC1",
+                image_type="XF_8UC3",
                 rows=ROWS,
                 cols=COLS,
-                interface="axi_stream",
+                interface="axi_video",
             ),
             "part": FPGA_PART,
         },
@@ -135,54 +115,87 @@ def main() -> None:
     )
 
 
-    #OBJECTIVES
+    for name in algorithms.keys():
+        run_id = f"{name}-{uuid4().hex}"
+        output_dir = OUTPUT_DIR / name / run_id
 
-    objective_set = ObjectiveSet(
-        (
-            MetricObjective(
-                metric=f"{functional_step.id}.mask_f1",
-                direction=OptimizationDirection.MAXIMIZE,
-                name="f1",
+        # PPO requires rewards comparable across batches; raw objectives are stable.
+        if name == "ppo":
+            normalizer = None
+        else:
+            normalizer = MinMaxNormalizer(scope=NormalizationScope.BATCH)
+
+        objective_set = ObjectiveSet(
+            (
+                MetricObjective(
+                    metric=f"{functional_step.id}.mask_f1",
+                    direction=OptimizationDirection.MAXIMIZE,
+                    name="f1",
+                ),
+                HardwareUtilizationObjective(hls_step.id),
             ),
-            HardwareUtilizationObjective(hls_step.id),
-        ),
-        normalizer=MinMaxNormalizer(scope=NormalizationScope.BATCH),
-        scalarizer=scalarizer,
-    )
-
-
-    #OPTIMIZATION SESSION
-
-    session = OptimizationSession(
-        id="insect_genetic_search",
-        run_id="insect_genetic_search",
-        search_space=search_space,
-        algorithm=algorithm,
-        evaluation_workflow=EvaluationWorkflow((functional_step, hls_step)),
-        statistics=PopulationAnalysisCollector(OUTPUT_DIR / "statistics"),
-        objective_set=objective_set,
-        max_workers=MAX_WORKERS,
-        work_dir=OUTPUT_DIR / "work",
-        execution_metadata={
-            "vitis_libraries_path": str(VITIS_LIBRARIES_PATH.resolve()),
-            "hls_include_paths": [str(HLS_IMPLEMENTATIONS_INCLUDE_PATH.resolve())],
-        },
-        #keep_all_individuals=True,
-    )
-
-    result = session.run()
-
-
-    #RESULTS
-
-    print(f"Evaluations: {len(result.evaluations)}")
-    for individual in result.best_individuals:
-        print("BEST", individual.id, individual.genotype)
-    print(f"CSV: {result.statistics['individuals_csv']}")
-    print(f"Summary: {result.statistics['run_summary']}")
-    print(f"Output: {OUTPUT_DIR}")
-    print(f"Work: {OUTPUT_DIR / 'work'}")
+            normalizer=normalizer,
+            scalarizer=scalarizer,
+        )
+        session = OptimizationSession(
+            id=f"pipeline_experiment_MICPRO_{name}",
+            run_id=run_id,
+            search_space=SearchSpace(SCENARIO_PATH, DEFINITIONS_PATH),
+            algorithm=algorithms[name](),
+            evaluation_workflow=EvaluationWorkflow((functional_step, hls_step)),
+            statistics=PopulationStatisticsCollector(output_dir / "statistics"),
+            objective_set=objective_set,
+            max_workers=MAX_WORKERS,
+            work_dir=output_dir / "work",
+            execution_metadata={
+                "vitis_libraries_path": str(VITIS_LIBRARIES_PATH.resolve()),
+                "hls_include_paths": [str(HLS_IMPLEMENTATIONS_INCLUDE_PATH.resolve())],
+            },
+        )
+        print(f"Algorithm: {name}", flush=True)
+        result = session.run()
+        print(f"Evaluations: {len(result.evaluations)}")
+        for individual in result.best_individuals:
+            print("BEST", individual.id, individual.genotype)
+        print(f"CSV: {result.statistics['csv']['individuals_csv']}")
+        print(f"Summary: {result.statistics['csv']['run_summary']}")
+        print(f"Output: {output_dir}")
 
 
 if __name__ == "__main__":
-    main()
+
+    scalarizer = WeightedMeanScalarizer(weights=OBJECTIVE_WEIGHTS)
+
+    algorithms = {
+            "genetic": lambda: GeneticSearch(
+                population_size=POPULATION_SIZE,
+                max_generations=GENERATIONS,
+                mutation_probability=MUTATION_PROBABILITY,
+                balanced_initialization=True,
+                random=Random(SEED),
+                global_best_scalarizer=scalarizer,
+            ),
+            "pso": lambda: ParticleSwarmSearch(
+                swarm_size=POPULATION_SIZE, max_generations=GENERATIONS,
+                max_evaluations=GENERATIONS*POPULATION_SIZE, w=0.7, c1=1.5, c2=1.5,
+                minfunc=None, minstep=None, seed=SEED,
+                global_best_scalarizer=scalarizer,
+            ),
+            "nsga2": lambda: NSGA2Search(
+                population_size=POPULATION_SIZE, max_generations=GENERATIONS, seed=SEED,
+            ),
+            "moead": lambda: MOEADSearch(
+                population_size=POPULATION_SIZE, max_generations=GENERATIONS,
+                n_neighbors=15, prob_neighbor_mating=0.7, seed=SEED,
+            ),
+            "ppo": lambda: GymnasiumSearch(
+                total_steps=GENERATIONS, seed=SEED,
+                backend_kwargs={"n_steps": 1, "batch_size": 1, "normalize_advantage": False},
+            ),
+            "qlearn": lambda: MOGymnasiumSearch(
+                total_steps=GENERATIONS, algorithm="FACTORIZED_ENVELOPE_Q-LEARNING", seed=SEED,
+                backend_kwargs={"learning_starts": 1, "batch_size": 1},
+            ),
+        }
+    
+    main(algorithms)

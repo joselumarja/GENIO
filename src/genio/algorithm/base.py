@@ -143,6 +143,13 @@ class SearchAlgorithm(ABC):
         """
         return ()
 
+    def close(self) -> None:
+        """Release owned resources when a session completes or aborts.
+
+        Implementations must tolerate repeated calls. Algorithms without
+        external workers or resources need no cleanup.
+        """
+
     def checkpoint_signature(self) -> Mapping[str, Any]:
         """Return immutable configuration for compatibility validation.
 
