@@ -62,9 +62,9 @@ COLS = 240
 
 FPGA_PART = "xa7a100tcsg324-1I"
 XHEEP_FPGA_BOARD = "nexys-a7-100t"
-HLS_TIMEOUT_SECONDS = 10 * 60
-XHEEP_TIMEOUT_SECONDS = 15 * 60
-XHEEP_FPGA_TIMEOUT_SECONDS = 30 * 60
+HLS_TIMEOUT_SECONDS = 15 * 60
+XHEEP_TIMEOUT_SECONDS = 30 * 60
+XHEEP_FPGA_TIMEOUT_SECONDS = 60 * 60
 XHEEP_DOCKER_IMAGE = os.environ.get(
     "GENIO_XHEEP_DOCKER_IMAGE", "ghcr.io/x-heep/x-heep/x-heep-toolchain:v1.0.6"
 )
@@ -277,10 +277,6 @@ if __name__ == "__main__":
         "genio_trans_mem_mem_periodic_saturation",
         "genio_trans_mem_mem_burst_saturation",
         "genio_trans_mem_mem_bernoulli_saturation",
-    ]
-
-    case_name_list = [
-        "genio_trans_mem_mem"
     ]
 
     for case_name in case_name_list:
